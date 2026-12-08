@@ -121,7 +121,7 @@ only asks the app to make a call.
 
 | Who is speaking | `ha.*` | `ha.admin` |
 |---|---|---|
-| An administrator | Assist API: the entities exposed to Assist, like the Assist conversation agent | The **read-only** tools of the Home Assistant API: logs, history and statistics, automation traces, configuration (automations, scripts, scenes, areas, devices, config entries), repairs, templates |
+| An administrator | Assist API: the entities exposed to Assist, like the Assist conversation agent | The **read-only** tools of the Home Assistant API: logs, automation traces, configuration (automations, scripts, scenes, blueprints, areas, devices, config entries), search, repairs, templates, system health. There is no history or statistics tool |
 | Anyone else, or no user (a voice satellite, a client outside Home Assistant) | Assist API | Not defined |
 
 - Who is speaking comes from Home Assistant: it tells servers found through
@@ -130,8 +130,8 @@ only asks the app to make a call.
   (Supervisor, other apps) never count, so a command relayed by another app
   is treated as non-admin.
 - `ha.admin` cannot change anything: `call_action`, configuration changes,
-  repairs and energy settings are left out. Templates and history are not
-  limited to exposed entities, and logs can contain secrets: whatever a
+  repairs and energy settings are left out. Templates are not limited to
+  exposed entities, and logs can contain secrets: whatever a
   script reads can reach the conversation agent (and, for a cloud agent, its
   provider).
 - What the Assist API may do follows your Home Assistant settings: exposed

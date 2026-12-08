@@ -109,8 +109,9 @@ async def run_code(
                                                filter entities, do not parse the text; names and areas
                                                are comma-separated strings ("Lamp, Desk lamp"), not arrays
       ha.call(name, args)                      the same by full name, e.g. "light__HassLightSet"
-      ha.admin?                                administrators only: read-only tools (logs, history,
-                                               traces, configuration); undefined for everyone else
+      ha.admin?                                administrators only: read-only tools (logs, traces,
+                                               configuration, templates; no history); undefined for
+                                               everyone else
       ha.admin.hab(argv, {stdin?})             administrators: Home Assistant Builder CLI, e.g.
                                                ["automation", "get", "id"]; returns hab's JSON envelope.
                                                Reads run; changes only if the app's hab_allow rules
