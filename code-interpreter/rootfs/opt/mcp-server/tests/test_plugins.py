@@ -11,9 +11,12 @@ ENTRIES = [
     {"entry_id": "D1", "title": "Twin", "state": "loaded"},
     {"entry_id": "D2", "title": "twin", "state": "loaded"},
     {"entry_id": "C1", "title": "My interpreter", "state": "loaded"},
+    {"entry_id": "S1", "title": "Search", "state": "loaded"},
 ]
 TOOLS = {
-    "mcp-M1": [{"name": "memory__search", "read_only": True}, {"name": "memory__save", "read_only": False}],
+    "mcp-M1": [{"name": "memory__search", "read_only": True}, {"name": "memory__save", "read_only": False},
+               {"name": "llm__GetDateTime", "read_only": True}],
+    "mcp-S1": [{"name": "search_web", "read_only": True}, {"name": "llm__GetDateTime", "read_only": True}],
     "mcp-C1": [{"name": "code_interpreter__run_code", "read_only": False}],
     "wardrowbe__W9": [{"name": "wardrowbe__suggest_outfit", "read_only": False}],
     "bundle__B1": [{"name": "light__HassTurnOn", "read_only": False}, {"name": "code-interpreter__run_code", "read_only": False}],
@@ -67,7 +70,14 @@ def test_admin_plugins_are_only_for_administrators_and_tools_are_tagged():
     assert asyncio.run(p.tools(admin=False)) == []
     tools = asyncio.run(p.tools(admin=True))
     assert [(t["name"], t["plugin"], t["api"]) for t in tools] == [
-        ("memory__search", "Memory", "mcp-M1"), ("memory__save", "Memory", "mcp-M1")]
+        ("memory__search", "Memory", "mcp-M1"), ("memory__save", "Memory", "mcp-M1"),
+        ("llm__GetDateTime", "Memory", "mcp-M1")]
+
+
+def test_a_tool_every_api_offers_is_listed_once():
+    p = plugins(Plugin("Memory", "all"), Plugin("Search", "all"))
+    assert [t["name"] for t in asyncio.run(p.tools(admin=False))] == [
+        "memory__search", "memory__save", "llm__GetDateTime", "search_web"]
 
 
 def test_resolution_is_cached_and_nothing_configured_asks_nothing():

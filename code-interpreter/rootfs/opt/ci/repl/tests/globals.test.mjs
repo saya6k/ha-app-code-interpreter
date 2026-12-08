@@ -81,12 +81,14 @@ test("plugins map <server>.<tool> to the full tool name, and are undefined when 
   await target.plugins.call("memory__save", { v: 2 });
   await target.plugins.tools();
   await target.plugins.find("search notes");
+  await target.plugins.search_web({ query: "x" }); // a server whose tools have no prefix
   assert.deepEqual(sent, [
     ["plugins.call", { name: "memory__search", args: { q: 1 } }],
     ["plugins.call", { name: "multi-service-mcp__find_places", args: {} }],
     ["plugins.call", { name: "memory__save", args: { v: 2 } }],
     ["plugins.list", {}],
     ["plugins.list", { query: "search notes" }],
+    ["plugins.call", { name: "search_web", args: { query: "x" } }],
   ]);
   assert.equal(target.plugins.then, undefined); // awaiting the namespace does not call a tool
   installPlugins(target, rpc, false);

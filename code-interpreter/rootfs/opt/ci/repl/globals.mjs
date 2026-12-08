@@ -209,6 +209,8 @@ function haNamespace(rpc, api, extra = {}) {
 }
 
 // <prefix>.<tool>(args) -> call("<prefix>__<tool>", args); call and tools as given.
+// <prefix>(args) -> call("<prefix>", args): some MCP servers name their tools
+// without a server prefix (search_web).
 function toolNamespace(call, tools, extra = {}) {
   const domains = new Map();
   const notThenable = (key) => typeof key !== "string" || key === "then" || key === "toJSON";
@@ -216,8 +218,9 @@ function toolNamespace(call, tools, extra = {}) {
     get(base, key) {
       if (key in base || notThenable(key)) return base[key];
       if (!domains.has(key)) {
-        domains.set(key, new Proxy({}, {
+        domains.set(key, new Proxy(function () {}, {
           get: (_, tool) => (notThenable(tool) ? undefined : (args) => call(`${key}__${tool}`, args)),
+          apply: (_, __, [args]) => call(key, args),
         }));
       }
       return domains.get(key);
