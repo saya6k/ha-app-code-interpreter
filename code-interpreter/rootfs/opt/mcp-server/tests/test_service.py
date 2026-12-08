@@ -561,12 +561,37 @@ def test_sessions_belong_to_their_user(tmp_path):
     assert asyncio.run(svc.close_session(sid, user_id="bob"))["error"] == "session_not_found"
 
 
-def test_run_code_while_the_users_ha_call_is_in_flight_is_refused(tmp_path):
+def test_run_code_while_the_users_ha_call_is_in_flight_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "NESTED_WAIT_S", 0.2)
     svc, _ = make_ha(tmp_path)
     svc._ha_inflight["alice"] = 1
     assert asyncio.run(svc.run_code("1 + 1", user_id="alice"))["error"] == "nested_call"
     assert asyncio.run(svc.run_code("1 + 1", user_id="bob"))["result"] == "2"
     assert any(e["detail"].get("kind") == "nested" for e in events(tmp_path) if e["event"] == "policy.violation")
+
+
+def test_run_code_waits_for_the_users_call_in_flight_to_end(tmp_path):
+    svc, _ = make_ha(tmp_path)
+    svc._ha_inflight["alice"] = 1
+
+    async def run():
+        async def settle():
+            await asyncio.sleep(0.3)  # a second conversation's call ends
+            svc._ha_inflight["alice"] = 0
+        _, out = await asyncio.gather(settle(), svc.run_code("1 + 1", user_id="alice"))
+        return out
+
+    assert asyncio.run(run())["result"] == "2"
+
+
+def test_only_tools_that_may_act_count_as_in_flight(tmp_path):
+    svc, _ = make_ha(tmp_path)
+    calls = service._CellCalls(svc, None, "alice", deadline=0)
+    with calls._in_flight(read_only=True):
+        assert not svc._ha_inflight.get("alice")
+    with calls._in_flight(read_only=False):
+        assert svc._ha_inflight["alice"] == 1
+    assert svc._ha_inflight["alice"] == 0
 
 
 class FakeHab:

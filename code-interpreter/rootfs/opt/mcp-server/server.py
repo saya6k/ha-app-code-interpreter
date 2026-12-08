@@ -98,9 +98,10 @@ async def run_code(
     one-line descriptions only. ha.find(text), ha.admin.find(text) and
     plugins.find(text) return the few that match a task with their full input
     schema; find("select:a,b") fetches named ones. find matches words, not
-    meaning: search in the language of the tool descriptions (mostly
-    English), and when it returns [] read tools() instead of giving up. Look a
-    tool up before calling it with arguments you have not seen.
+    meaning: search with the task's own words, in the language of the tool
+    descriptions (mostly English): find("wikipedia"), not find("search").
+    When it returns [] read tools() instead of giving up. Look a tool up
+    before calling it with arguments you have not seen.
 
     Globals:
       ha.<domain>.<tool>(args): Promise<any>   e.g. ha.intent.HassTurnOff({name: "Kitchen light"}),
