@@ -86,6 +86,18 @@ def unwrap_plugin(value: Any) -> Any:
     return value["content"]
 
 
+def rejected(name: str, e: Exception) -> Exception:
+    """A JSON-RPC error answering a tool call (McpError) means Home Assistant
+    answered: the tool refused its arguments or failed. Report it as the
+    tool's error, not as Home Assistant being unreachable, so the cell fixes
+    the call instead of giving up."""
+    from mcp.shared.exceptions import McpError
+
+    if isinstance(e, McpError):
+        return HaToolError(f"{name} rejected the call: {e} (see its input_schema with find(\"select:{name}\"))")
+    return e
+
+
 def _value(api: str, name: str, result) -> Any:
     value = unwrap(result)
     return enrich(name, value) if api in APIS else unwrap_plugin(value)
@@ -192,7 +204,11 @@ class HomeAssistant:
     async def call(self, api: str, name: str, args: dict, timeout_s: float) -> Any:
         check_api(api)
         async with self._session(api, timeout_s) as s:
-            return _value(api, name, await s.call_tool(name, args, read_timeout_seconds=timedelta(seconds=timeout_s)))
+            try:
+                result = await s.call_tool(name, args, read_timeout_seconds=timedelta(seconds=timeout_s))
+            except Exception as e:  # noqa: BLE001 - anything else goes on to _session as before
+                raise rejected(name, e) from None
+            return _value(api, name, result)
 
     async def _action(self, action: str, body: dict, timeout_s: float, response: bool = False):
         """Call a Home Assistant action ("domain/service") over REST."""
@@ -401,6 +417,8 @@ class CallPool:
         try:
             result = await s.call_tool(name, args, read_timeout_seconds=timedelta(seconds=timeout_s))
         except Exception as e:  # the connection broke (HA restarted, …): the next call reopens it
+            if isinstance(err := rejected(name, e), HaToolError):
+                raise err from None  # Home Assistant answered: the session is fine
             await self._drop(api)
             raise HaUnavailable(HomeAssistant._why(e)) from None
         return _value(api, name, result)

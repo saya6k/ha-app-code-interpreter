@@ -291,3 +291,33 @@ def test_live_context_gets_parsed_entities_beside_the_text():
 ])
 def test_anything_else_is_left_as_it_was(name, value):
     assert hamcp.enrich(name, value) == value
+
+
+def test_a_tool_that_refuses_its_arguments_is_a_tool_error_not_unreachable():
+    from mcp.shared.exceptions import McpError
+    from mcp.types import ErrorData
+
+    from hamcp import CallPool
+
+    class Session:
+        async def call_tool(self, name, args, read_timeout_seconds=None):
+            raise McpError(ErrorData(code=-32602, message="'range'"))
+
+    ha = HomeAssistant(token="t")
+
+    @contextlib.asynccontextmanager
+    async def session(api, timeout_s):
+        yield Session()
+
+    ha._session = session
+
+    async def run():
+        pool = CallPool(ha)
+        with pytest.raises(HaToolError, match="kr__forecast rejected the call: 'range'"):
+            await pool.call("mcp-K1", "kr__forecast", {}, 5)
+        assert "mcp-K1" in pool._open  # Home Assistant answered: the session stays open
+        await pool.close()
+        with pytest.raises(HaToolError, match="rejected the call"):
+            await ha.call("mcp-K1", "kr__forecast", {}, 5)
+
+    asyncio.run(run())
