@@ -99,12 +99,15 @@ class Plugins:
     async def tools(self, admin: bool) -> list[dict]:
         """The tools of the plugins this caller may use, each tagged with its
         plugin and API. Callers with no user get none (the caller checks)."""
-        out = []
+        out, seen = [], set()
         for p, api in await self.resolve():
             if p.access == "admin" and not admin:
                 continue
             for t in await self.ha.tools(api):
-                if admin or not p.admin_only(t["name"]):
+                # Home Assistant adds llm__GetDateTime to every API: list it once
+                # (plugins.call takes the first of a name anyway).
+                if t["name"] not in seen and (admin or not p.admin_only(t["name"])):
+                    seen.add(t["name"])
                     out.append({**t, "plugin": p.name, "api": api})
         return out
 

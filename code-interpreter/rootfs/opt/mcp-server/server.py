@@ -97,23 +97,28 @@ async def run_code(
     Tools: ha.tools(), ha.admin.tools() and plugins.tools() list names and
     one-line descriptions only. ha.find(text), ha.admin.find(text) and
     plugins.find(text) return the few that match a task with their full input
-    schema; find("select:a,b") fetches named ones. Look a tool up before
-    calling it with arguments you have not seen.
+    schema; find("select:a,b") fetches named ones. find matches words, not
+    meaning: search in the language of the tool descriptions (mostly
+    English), and when it returns [] read tools() instead of giving up. Look a
+    tool up before calling it with arguments you have not seen.
 
     Globals:
       ha.<domain>.<tool>(args): Promise<any>   e.g. ha.intent.HassTurnOff({name: "Kitchen light"}),
                                                ha.homeassistant.GetLiveContext() -> {result: text,
                                                entities: [{names, domain, state, areas, attributes}]}:
-                                               filter entities, do not parse the text
+                                               filter entities, do not parse the text; names and areas
+                                               are comma-separated strings ("Lamp, Desk lamp"), not arrays
       ha.call(name, args)                      the same by full name, e.g. "light__HassLightSet"
-      ha.admin?                                administrators only: read-only tools (logs, history,
-                                               traces, configuration); undefined for everyone else
+      ha.admin?                                administrators only: read-only tools (logs, traces,
+                                               configuration, templates; no history); undefined for
+                                               everyone else
       ha.admin.hab(argv, {stdin?})             administrators: Home Assistant Builder CLI, e.g.
                                                ["automation", "get", "id"]; returns hab's JSON envelope.
                                                Reads run; changes only if the app's hab_allow rules
                                                allow them (see hab schema --index for commands)
       plugins?.<server>.<tool>(args)           MCP servers Home Assistant reaches that the app allows
-                                               you; undefined if none
+                                               you; undefined if none. A tool named without a server
+                                               prefix: plugins.<tool>(args), e.g. plugins.search_web()
       skills.list(), skills.find(text)         all of this user's skills, or the few that match
       skills.<name>()                          read one: {guide}
       skills.save(name, {description, guide})  save or replace one

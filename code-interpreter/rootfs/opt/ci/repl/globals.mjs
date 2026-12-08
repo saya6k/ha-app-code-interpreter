@@ -209,16 +209,19 @@ function haNamespace(rpc, api, extra = {}) {
 }
 
 // <prefix>.<tool>(args) -> call("<prefix>__<tool>", args); call and tools as given.
-function toolNamespace(call, tools, extra = {}) {
+// With bare, <prefix>(args) -> call("<prefix>", args): some MCP servers name
+// their tools without a server prefix (search_web).
+function toolNamespace(call, tools, extra = {}, bare = false) {
   const domains = new Map();
   const notThenable = (key) => typeof key !== "string" || key === "then" || key === "toJSON";
   return new Proxy({ call, tools, ...extra }, {
     get(base, key) {
       if (key in base || notThenable(key)) return base[key];
       if (!domains.has(key)) {
-        domains.set(key, new Proxy({}, {
-          get: (_, tool) => (notThenable(tool) ? undefined : (args) => call(`${key}__${tool}`, args)),
-        }));
+        const get = (_, tool) => (notThenable(tool) ? undefined : (args) => call(`${key}__${tool}`, args));
+        domains.set(key, bare
+          ? new Proxy(function () {}, { get, apply: (_, __, [args]) => call(key, args) })
+          : new Proxy({}, { get }));
       }
       return domains.get(key);
     },
@@ -241,7 +244,7 @@ export function installHa(target, rpc, admin) {
 export function installPlugins(target, rpc, enabled) {
   target.plugins = enabled
     ? toolNamespace((name, args = {}) => rpc("plugins.call", { name: String(name), args }), () => rpc("plugins.list", {}),
-      { find: (text) => rpc("plugins.list", { query: String(text) }) })
+      { find: (text) => rpc("plugins.list", { query: String(text) }) }, true)
     : undefined;
 }
 
