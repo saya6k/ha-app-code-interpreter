@@ -43,6 +43,9 @@ MIB = 1 << 20
 DEFAULT_EXPORT_DIR = "/share/code-interpreter"
 NEW_FILES_CAP = 20
 HA_CALLS_PER_CELL = 50  # a runaway loop must not flip every light in the house
+# How long run_code waits for the user's Home Assistant call in flight to end
+# before refusing it as nested (see Service.run_code).
+NESTED_WAIT_S = 5.0
 ARGS_AUDIT_CAP = 4096
 SELF_CHECK_UID = UID_BASE - 1  # outside the session slots
 NOT_FOUND_HINT = (
@@ -344,16 +347,29 @@ class _CellCalls:
         detail = dict(plugin=tool["plugin"], tool=name, args=raw[:ARGS_AUDIT_CAP], args_sha256=sha256(raw.encode()),
                       read_only=tool["read_only"], user_id=self.user_id)
         t0 = time.monotonic()
-        svc._ha_inflight[self.user_id] = svc._ha_inflight.get(self.user_id, 0) + 1
         try:
-            value = await self.pool.call(tool["api"], name, tool_args, max(1.0, self.deadline - time.monotonic()))
+            with self._in_flight(tool["read_only"]):
+                value = await self.pool.call(tool["api"], name, tool_args, max(1.0, self.deadline - time.monotonic()))
         except (HaToolError, HaUnavailable) as e:
             svc.audit.record("plugin.call", s.sid, "error", **detail, ms=_ms(t0), error=type(e).__name__, message=str(e))
             raise RpcError(type(e).__name__, str(e)) from None
-        finally:
-            svc._ha_inflight[self.user_id] -= 1
         svc.audit.record("plugin.call", s.sid, **detail, ms=_ms(t0), result_chars=len(json.dumps(value, default=str)))
         return value
+
+    @contextlib.contextmanager
+    def _in_flight(self, read_only: bool):
+        """Count a tool call against this user's nested run_code check. A tool
+        that declares itself read-only runs no action, so it cannot ask the
+        conversation agent again: it never holds up the user's other runs."""
+        svc = self.service
+        if read_only:
+            yield
+            return
+        svc._ha_inflight[self.user_id] = svc._ha_inflight.get(self.user_id, 0) + 1
+        try:
+            yield
+        finally:
+            svc._ha_inflight[self.user_id] -= 1
 
     async def _allowed_tools(self, api: str) -> list[dict]:
         """What this caller may see of `api`, asked again on every call: admin
@@ -393,14 +409,12 @@ class _CellCalls:
         detail = dict(api=api, tool=name, args=raw[:ARGS_AUDIT_CAP], args_sha256=sha256(raw.encode()),
                       read_only=tool["read_only"], destructive=tool["destructive"], user_id=self.user_id)
         t0 = time.monotonic()
-        svc._ha_inflight[self.user_id] = svc._ha_inflight.get(self.user_id, 0) + 1
         try:
-            value = await self.pool.call(api, name, tool_args, max(1.0, self.deadline - time.monotonic()))
+            with self._in_flight(tool["read_only"]):
+                value = await self.pool.call(api, name, tool_args, max(1.0, self.deadline - time.monotonic()))
         except (HaToolError, HaUnavailable) as e:
             svc.audit.record("ha.call", s.sid, "error", **detail, ms=_ms(t0), error=type(e).__name__, message=str(e))
             raise RpcError(type(e).__name__, str(e)) from None
-        finally:
-            svc._ha_inflight[self.user_id] -= 1
         svc.audit.record("ha.call", s.sid, **detail, ms=_ms(t0), result_chars=len(json.dumps(value, default=str)))
         return value
 
@@ -501,12 +515,17 @@ class Service:
         self, code: str, session_id: str | None = None, timeout_s: float = DEFAULT_TIMEOUT_S, reset: bool = False,
         user_id: str | None = None,
     ) -> dict:
-        if user_id and self._ha_inflight.get(user_id):
+        # Home Assistant sends only the user, so a run nested in this user's
+        # tool call (a script that asks the conversation agent again) and a
+        # second conversation of theirs look the same. Wait a moment: a second
+        # conversation's call usually ends by then; a nested run never would.
+        if user_id and not await self._ha_settled(user_id):
             self.audit.record("policy.violation", session_id, "denied", kind="nested", user_id=user_id,
                               message="run_code while this user's Home Assistant call is in flight")
             return {"error": "nested_call", "detail": (
-                "A Home Assistant tool called during your run_code asked the conversation agent again; "
-                "the nested run_code is refused so it cannot recurse.")}
+                "Another run_code of this user is waiting on a Home Assistant tool. Either a tool it called asked "
+                "the conversation agent again (this run is refused so it cannot recurse), or a second "
+                "conversation is running at once: then try again in a moment.")}
 
         async def snapshot(s) -> dict:
             # new_files is a convenience: a listing problem must never cost
@@ -555,6 +574,14 @@ class Service:
                 return self._with_skills({**out, "resumed": True}, user_id, greet)
         out = await self._call(session_id, run, "code.exec", owner=user_id, **code_detail(code))
         return self._with_skills(out, user_id, greet)
+
+    async def _ha_settled(self, user_id: str) -> bool:
+        deadline = time.monotonic() + NESTED_WAIT_S
+        while self._ha_inflight.get(user_id):
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(0.1)
+        return True
 
     def _with_skills(self, out: dict, user_id: str | None, greet: bool) -> dict:
         if greet and out.get("session_id"):

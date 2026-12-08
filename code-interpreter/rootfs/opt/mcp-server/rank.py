@@ -29,15 +29,17 @@ def grams(text: str) -> set[str]:
 
 def rank(items: list, text: str, name, description, cap: int) -> list:
     """The items that share the most of the request's words with their name
-    (counted twice) and description, best first. One that scores under half
-    the best shares only a stray word."""
+    (counted twice) and description, best first; on a tie, the one whose name
+    is more about the request (search_web before esphome__search_boards for
+    "search"). One that scores under half the best shares only a stray word."""
     query = grams(text)
     scored = []
     for i, item in enumerate(items):
-        score = 2 * len(query & grams(name(item))) + len(query & grams(description(item) or ""))
+        named = grams(name(item))
+        score = 2 * len(query & named) + len(query & grams(description(item) or ""))
         if score:
-            scored.append((-score, name(item), i))
+            scored.append((-score, -len(query & named) / len(named), name(item), i))
     if not scored:
         return []
     best = -min(scored)[0]
-    return [items[i] for score, _, i in sorted(scored)[:cap] if -score * 2 >= best]
+    return [items[i] for score, _, _, i in sorted(scored)[:cap] if -score * 2 >= best]

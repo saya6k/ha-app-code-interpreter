@@ -23,4 +23,14 @@ def test_ranks_by_name_then_description_and_drops_stray_matches():
     ]
     assert names(tools, "turn off the kitchen light")[0] == "intent__HassTurnOff"
     assert names(tools, "brightness") == ["intent__HassLightSet"]
-    assert names(tools, "zzz") == [] and names(tools, "turn", cap=1) == ["intent__HassTurnOff"]
+    # A tie: "on" is a stopword, so "turn" is more of HassTurnOn's name.
+    assert names(tools, "zzz") == [] and names(tools, "turn", cap=1) == ["intent__HassTurnOn"]
+
+
+def test_a_tie_goes_to_the_name_most_about_the_request():
+    tools = [
+        {"name": "esphome__search_boards", "description": "Search boards"},
+        {"name": "naver_map__search_place", "description": "Search places"},
+        {"name": "search_wikipedia", "description": "Search Wikipedia"},
+    ]
+    assert names(tools, "search", cap=1) == ["search_wikipedia"]
